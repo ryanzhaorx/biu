@@ -84,6 +84,8 @@ interface State {
   nextId?: string;
   /** 是否在随机播放模式下保持视频分集顺序 */
   shouldKeepPagesOrderInRandomPlayMode: boolean;
+  /** 随机顺序播放模式下的打乱后列表 */
+  shuffledList?: string[];
 }
 
 export interface PlayItem {
@@ -510,8 +512,21 @@ export const usePlayList = create<State & Action>()(
           if (audio) {
             audio.loop = nextPlayMode === PlayMode.Single;
           }
+
+          if (nextPlayMode === PlayMode.RandomSequence) {
+            const { list, playId } = get();
+            if (list.length > 0) {
+              const shuffled = shuffle(list.map(item => item.id));
+              set({ playMode: nextPlayMode, shuffledList: shuffled, nextId: undefined });
+              return;
+            }
+          }
+
           set(state => {
             state.playMode = nextPlayMode;
+            if (nextPlayMode !== PlayMode.RandomSequence) {
+              state.shuffledList = undefined;
+            }
           });
         },
         setRate: rate => {
@@ -653,7 +668,7 @@ export const usePlayList = create<State & Action>()(
           });
         },
         next: async () => {
-          const { playMode, list, playId, nextId, shouldKeepPagesOrderInRandomPlayMode } = get();
+          const { playMode, list, playId, nextId, shouldKeepPagesOrderInRandomPlayMode, shuffledList } = get();
 
           if (!list?.length) {
             return;
@@ -688,6 +703,26 @@ export const usePlayList = create<State & Action>()(
               });
               break;
             }
+            case PlayMode.RandomSequence: {
+              if (list.length === 1) {
+                audio.currentTime = 0;
+                await playAudioSafely();
+                break;
+              }
+
+              if (shuffledList && shuffledList.length > 0) {
+                const currentIndexInShuffled = shuffledList.findIndex(id => id === playId);
+                const nextShuffledIndex = (currentIndexInShuffled + 1) % shuffledList.length;
+                set(state => {
+                  state.playId = shuffledList[nextShuffledIndex];
+                });
+              } else {
+                set(state => {
+                  state.playId = list[nextIndex].id;
+                });
+              }
+              break;
+            }
             case PlayMode.Random: {
               const currentPlayItem = list[currentIndex];
 
@@ -697,7 +732,6 @@ export const usePlayList = create<State & Action>()(
                 break;
               }
 
-              // 保持分集顺序，且当前为分集视频，且不是最后一集
               if (
                 shouldKeepPagesOrderInRandomPlayMode &&
                 currentPlayItem.pageIndex &&
@@ -712,18 +746,18 @@ export const usePlayList = create<State & Action>()(
                 }
               }
 
-              const shuffledList = shuffle(list?.map(item => item.id));
-              const currentIndexInShuffled = shuffledList.findIndex(shuffled => shuffled === playId);
-              const nextShuffledIndex = (currentIndexInShuffled + 1) % shuffledList.length;
+              const shuffled = shuffle(list?.map(item => item.id));
+              const currentIndexInShuffled = shuffled.findIndex(shuffledId => shuffledId === playId);
+              const nextShuffledIndex = (currentIndexInShuffled + 1) % shuffled.length;
               set(state => {
-                state.playId = shuffledList[nextShuffledIndex];
+                state.playId = shuffled[nextShuffledIndex];
               });
               break;
             }
           }
         },
         prev: async () => {
-          const { playId, list } = get();
+          const { playMode, list, playId, shuffledList } = get();
 
           if (!list?.length) {
             return;
@@ -736,11 +770,18 @@ export const usePlayList = create<State & Action>()(
           const currentIndex = list.findIndex(item => item.id === playId);
           if (currentIndex === -1) return;
 
-          const prevIndex = (currentIndex - 1 + list.length) % list.length;
-
-          set(state => {
-            state.playId = list[prevIndex].id;
-          });
+          if (playMode === PlayMode.RandomSequence && shuffledList && shuffledList.length > 0) {
+            const currentIndexInShuffled = shuffledList.findIndex(id => id === playId);
+            const prevShuffledIndex = (currentIndexInShuffled - 1 + shuffledList.length) % shuffledList.length;
+            set(state => {
+              state.playId = shuffledList[prevShuffledIndex];
+            });
+          } else {
+            const prevIndex = (currentIndex - 1 + list.length) % list.length;
+            set(state => {
+              state.playId = list[prevIndex].id;
+            });
+          }
         },
         addToNext: async ({ type, title, bvid, sid, cover, ownerName, ownerMid, id, source, audioUrl }) => {
           const { playId, nextId: currentNextId, list } = get();
@@ -976,6 +1017,7 @@ export const usePlayList = create<State & Action>()(
         playId: state.playId,
         nextId: state.nextId,
         shouldKeepPagesOrderInRandomPlayMode: state.shouldKeepPagesOrderInRandomPlayMode,
+        shuffledList: state.shuffledList,
       }),
     },
   ),

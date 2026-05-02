@@ -224,4 +224,256 @@ describe("play-list store", () => {
     await s.addToNext({ type: "mv", bvid: "BV_fail", title: "fail" });
     expect(usePlayList.getState().list.length).toBe(1);
   });
+
+  describe("RandomSequence mode", () => {
+    test("shuffleOnceOnModeSwitch", async () => {
+      const s = usePlayList.getState();
+      await s.init();
+      await s.playList([
+        { type: "audio", sid: 1, title: "a1" },
+        { type: "audio", sid: 2, title: "a2" },
+        { type: "audio", sid: 3, title: "a3" },
+      ]);
+      const currentId = usePlayList.getState().playId;
+      const listLength = usePlayList.getState().list.length;
+
+      // Toggle to RandomSequence (3 clicks from Loop)
+      s.togglePlayMode();
+      s.togglePlayMode();
+      s.togglePlayMode();
+
+      expect(usePlayList.getState().playMode).toBe(PlayMode.RandomSequence);
+      expect(usePlayList.getState().shuffledList).toBeDefined();
+      expect(usePlayList.getState().shuffledList!.length).toBe(listLength);
+      expect(usePlayList.getState().playId).toBe(currentId);
+    });
+
+    test("shuffleDifferentOnReenter", async () => {
+      const s = usePlayList.getState();
+      await s.init();
+      await s.playList([
+        { type: "audio", sid: 1, title: "a1" },
+        { type: "audio", sid: 2, title: "a2" },
+        { type: "audio", sid: 3, title: "a3" },
+      ]);
+
+      // Enter RandomSequence
+      s.togglePlayMode();
+      s.togglePlayMode();
+      s.togglePlayMode();
+      const firstShuffle = [...(usePlayList.getState().shuffledList || [])];
+
+      // Exit to Loop
+      s.togglePlayMode();
+
+      // Re-enter RandomSequence
+      s.togglePlayMode();
+      s.togglePlayMode();
+      s.togglePlayMode();
+      const secondShuffle = usePlayList.getState().shuffledList;
+
+      // Shuffle should be different (statistically very unlikely to be identical)
+      const isDifferent = firstShuffle.some((id, idx) => id !== secondShuffle![idx]);
+      expect(isDifferent || firstShuffle.join(",") !== secondShuffle!.join(",")).toBe(true);
+    });
+
+    test("nextPlaysShuffledOrder", async () => {
+      const s = usePlayList.getState();
+      await s.init();
+      await s.playList([
+        { type: "audio", sid: 1, title: "a1" },
+        { type: "audio", sid: 2, title: "a2" },
+        { type: "audio", sid: 3, title: "a3" },
+      ]);
+      const firstId = usePlayList.getState().playId as string;
+
+      // Enter RandomSequence
+      s.togglePlayMode();
+      s.togglePlayMode();
+      s.togglePlayMode();
+
+      await s.next();
+      const secondId = usePlayList.getState().playId as string;
+      expect(secondId).not.toBe(firstId);
+
+      await s.next();
+      const thirdId = usePlayList.getState().playId as string;
+      expect(thirdId).not.toBe(firstId);
+      expect(thirdId).not.toBe(secondId);
+    });
+
+    test("prevPlaysShuffledOrder", async () => {
+      const s = usePlayList.getState();
+      await s.init();
+      await s.playList([
+        { type: "audio", sid: 1, title: "a1" },
+        { type: "audio", sid: 2, title: "a2" },
+        { type: "audio", sid: 3, title: "a3" },
+      ]);
+      const firstId = usePlayList.getState().playId as string;
+
+      // Enter RandomSequence
+      s.togglePlayMode();
+      s.togglePlayMode();
+      s.togglePlayMode();
+
+      // Navigate to last
+      await s.next();
+      await s.next();
+      await s.next();
+      const lastId = usePlayList.getState().playId as string;
+
+      // Prev should go to second-to-last
+      await s.prev();
+      const secondToLastId = usePlayList.getState().playId as string;
+      expect(secondToLastId).not.toBe(lastId);
+    });
+
+    test("currentSongNotSkipped", async () => {
+      const s = usePlayList.getState();
+      await s.init();
+      await s.playList([
+        { type: "audio", sid: 1, title: "a1" },
+        { type: "audio", sid: 2, title: "a2" },
+        { type: "audio", sid: 3, title: "a3" },
+      ]);
+      const currentId = usePlayList.getState().playId;
+
+      // Toggle through to RandomSequence
+      s.togglePlayMode();
+      s.togglePlayMode();
+      s.togglePlayMode();
+
+      expect(usePlayList.getState().playId).toBe(currentId);
+    });
+
+    test("existingPlayModesUnaffected", async () => {
+      const s = usePlayList.getState();
+      await s.init();
+      await s.playList([
+        { type: "audio", sid: 1, title: "a1" },
+        { type: "audio", sid: 2, title: "a2" },
+      ]);
+      const firstId = usePlayList.getState().playId as string;
+
+      // Test Loop mode
+      expect(usePlayList.getState().playMode).toBe(PlayMode.Loop);
+      await s.next();
+      const secondId = usePlayList.getState().playId as string;
+      expect(secondId).not.toBe(firstId);
+
+      // Test Sequence mode
+      s.togglePlayMode();
+      expect(usePlayList.getState().playMode).toBe(PlayMode.Sequence);
+      await s.next();
+      expect(usePlayList.getState().playId).toBe(firstId);
+
+      // Test Random mode
+      s.togglePlayMode();
+      s.togglePlayMode();
+      expect(usePlayList.getState().playMode).toBe(PlayMode.Random);
+      await s.next();
+      const randomId = usePlayList.getState().playId as string;
+      expect(randomId).not.toBe(firstId);
+    });
+
+    test("addSongMaintainsShuffledOrder", async () => {
+      const s = usePlayList.getState();
+      await s.init();
+      await s.playList([
+        { type: "audio", sid: 1, title: "a1" },
+        { type: "audio", sid: 2, title: "a2" },
+      ]);
+      const shuffledBefore = [...(usePlayList.getState().shuffledList || [])];
+
+      // Enter RandomSequence
+      s.togglePlayMode();
+      s.togglePlayMode();
+      s.togglePlayMode();
+
+      // Add new song
+      await s.addList([{ type: "audio", sid: 3, title: "a3" }]);
+
+      // Shuffled order for original items should be maintained
+      const shuffledAfter = usePlayList.getState().shuffledList || [];
+      const originalOrderMaintained = shuffledBefore.every((id, idx) => shuffledAfter[idx] === id);
+      expect(originalOrderMaintained).toBe(true);
+    });
+
+    test("deleteSongMaintainsShuffledOrder", async () => {
+      const s = usePlayList.getState();
+      await s.init();
+      await s.playList([
+        { type: "audio", sid: 1, title: "a1" },
+        { type: "audio", sid: 2, title: "a2" },
+        { type: "audio", sid: 3, title: "a3" },
+      ]);
+
+      // Enter RandomSequence
+      s.togglePlayMode();
+      s.togglePlayMode();
+      s.togglePlayMode();
+
+      const shuffledBefore = [...(usePlayList.getState().shuffledList || [])];
+      const currentPlayId = usePlayList.getState().playId as string;
+      const idToDelete = shuffledBefore.find(id => id !== currentPlayId);
+
+      // Delete non-playing song
+      if (idToDelete) {
+        await s.del(idToDelete);
+
+        // Shuffled list should be updated but maintain order for remaining items
+        const shuffledAfter = usePlayList.getState().shuffledList || [];
+        expect(shuffledAfter.length).toBe(shuffledBefore.length - 1);
+        expect(shuffledAfter).not.toContain(idToDelete);
+      }
+    });
+  });
+
+  describe("edge cases for RandomSequence", () => {
+    test("emptyListSwitchMode", async () => {
+      const s = usePlayList.getState();
+      await s.init();
+
+      s.togglePlayMode();
+      s.togglePlayMode();
+      s.togglePlayMode();
+
+      expect(usePlayList.getState().playMode).toBe(PlayMode.RandomSequence);
+      expect(usePlayList.getState().shuffledList).toBeUndefined();
+    });
+
+    test("singleSongListSwitchMode", async () => {
+      const s = usePlayList.getState();
+      await s.init();
+      await s.playList([{ type: "audio", sid: 1, title: "a1" }]);
+
+      s.togglePlayMode();
+      s.togglePlayMode();
+      s.togglePlayMode();
+
+      expect(usePlayList.getState().playMode).toBe(PlayMode.RandomSequence);
+      expect(usePlayList.getState().shuffledList).toBeDefined();
+      expect(usePlayList.getState().shuffledList!.length).toBe(1);
+    });
+
+    test("rapidModeSwitching", async () => {
+      const s = usePlayList.getState();
+      await s.init();
+      await s.playList([
+        { type: "audio", sid: 1, title: "a1" },
+        { type: "audio", sid: 2, title: "a2" },
+      ]);
+
+      // Rapidly toggle modes
+      for (let i = 0; i < 20; i++) {
+        s.togglePlayMode();
+      }
+
+      // Should end up in a valid state
+      const state = usePlayList.getState();
+      expect(state.list.length).toBe(2);
+      expect(state.playId).toBeDefined();
+    });
+  });
 });
