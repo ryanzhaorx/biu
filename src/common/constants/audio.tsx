@@ -1,4 +1,4 @@
-import { RiOrderPlayLine, RiRepeat2Line, RiRepeatOneLine, RiShuffleLine } from "@remixicon/react";
+import { RiOrderPlayLine, RiRepeat2Line, RiRepeatOneLine, RiShuffleLine, RiListUnordered } from "@remixicon/react";
 
 export const PlayRate = [0.5, 0.75, 1, 1.25, 1.5, 1.75, 2];
 
@@ -22,6 +22,10 @@ export enum PlayMode {
    * 单曲播放
    */
   Single = 4,
+  /**
+   * 随机排序后依次播放
+   */
+  Shuffle = 5,
 }
 
 export const getPlayModeList = (iconSize?: number) => [
@@ -44,6 +48,11 @@ export const getPlayModeList = (iconSize?: number) => [
     value: PlayMode.Single,
     desc: "单曲播放",
     icon: <RiRepeatOneLine size={iconSize} />,
+  },
+  {
+    value: PlayMode.Shuffle,
+    desc: "随机排序播放",
+    icon: <RiListUnordered size={iconSize} />,
   },
 ];
 

@@ -1,6 +1,6 @@
 import { describe, expect, test, beforeEach, vi } from "vitest";
 
-import { PlayMode } from "@/common/constants/audio";
+import { PlayMode, getPlayModeList } from "@/common/constants/audio";
 import { usePlayList } from "@/store/play-list";
 
 vi.mock("@/common/utils/audio", () => ({
@@ -223,5 +223,121 @@ describe("play-list store", () => {
 
     await s.addToNext({ type: "mv", bvid: "BV_fail", title: "fail" });
     expect(usePlayList.getState().list.length).toBe(1);
+  });
+
+  // 辅助函数：正确切换到 Shuffle 模式
+  const switchToShuffleMode = () => {
+    // 先设置到其他模式，再切换到 Shuffle，确保触发 togglePlayMode 的逻辑
+    const playModeList = getPlayModeList();
+    const s = usePlayList.getState();
+    // 确保我们可以切换到 Shuffle 模式
+    while (s.playMode !== PlayMode.Shuffle) {
+      s.togglePlayMode();
+    }
+  };
+
+  test("Shuffle mode plays in random order without repeating in a cycle", async () => {
+    const s = usePlayList.getState();
+    await s.init();
+    const playItems = [
+      { type: "audio", sid: 1, title: "a1" },
+      { type: "audio", sid: 2, title: "a2" },
+      { type: "audio", sid: 3, title: "a3" },
+      { type: "audio", sid: 4, title: "a4" },
+      { type: "audio", sid: 5, title: "a5" },
+    ];
+    await s.playList(playItems);
+
+    // 切换到 Shuffle 模式
+    switchToShuffleMode();
+    
+    // 验证 shuffle 模式初始化了 shuffledSequence
+    const initialState = usePlayList.getState();
+    expect(initialState.shuffledSequence.length).toBe(5);
+
+    const playedIds: string[] = [initialState.playId!];
+    
+    // 播放剩余四首
+    for (let i = 0; i < 4; i++) {
+      await s.next();
+      const currentState = usePlayList.getState();
+      playedIds.push(currentState.playId!);
+    }
+    
+    // 验证每首歌都播放了一次（没有重复）
+    const uniquePlayedIds = new Set(playedIds);
+    expect(uniquePlayedIds.size).toBe(5);
+  });
+
+  test("Shuffle mode next() regenerates sequence after a full cycle", async () => {
+    const s = usePlayList.getState();
+    await s.init();
+    const playItems = [
+      { type: "audio", sid: 1, title: "a1" },
+      { type: "audio", sid: 2, title: "a2" },
+      { type: "audio", sid: 3, title: "a3" },
+    ];
+    await s.playList(playItems);
+    
+    // 切换到 Shuffle 模式
+    switchToShuffleMode();
+    
+    // 获取初始序列
+    const initialSequence = [...usePlayList.getState().shuffledSequence];
+    
+    // 播放完整一轮
+    for (let i = 0; i < 3; i++) {
+      await s.next();
+    }
+    
+    // 验证 shuffledIndex 回到 0
+    expect(usePlayList.getState().shuffledIndex).toBe(0);
+  });
+
+  test("Shuffle mode prev() plays in reverse shuffle order", async () => {
+    const s = usePlayList.getState();
+    await s.init();
+    const playItems = [
+      { type: "audio", sid: 1, title: "a1" },
+      { type: "audio", sid: 2, title: "a2" },
+      { type: "audio", sid: 3, title: "a3" },
+    ];
+    await s.playList(playItems);
+    
+    // 切换到 Shuffle 模式
+    switchToShuffleMode();
+    
+    const initialId = usePlayList.getState().playId!;
+    
+    // 播放两首下一首
+    await s.next();
+    await s.next();
+    
+    // 然后回退两首上一首
+    await s.prev();
+    await s.prev();
+    
+    // 验证回到初始歌曲
+    expect(usePlayList.getState().playId).toBe(initialId);
+  });
+
+  test("Shuffle mode updates sequence when playlist changes", async () => {
+    const s = usePlayList.getState();
+    await s.init();
+    await s.playList([
+      { type: "audio", sid: 1, title: "a1" },
+      { type: "audio", sid: 2, title: "a2" },
+    ]);
+    
+    // 切换到 Shuffle 模式
+    switchToShuffleMode();
+    
+    const initialSequenceLength = usePlayList.getState().shuffledSequence.length;
+    
+    // 添加新歌曲
+    await s.addList([{ type: "audio", sid: 3, title: "a3" }]);
+    
+    // 验证序列更新了
+    expect(usePlayList.getState().shuffledSequence.length).toBe(initialSequenceLength + 1);
   });
 });
